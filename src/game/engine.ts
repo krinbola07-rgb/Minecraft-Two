@@ -291,7 +291,8 @@ export function createGameEngine(
   scene.fog = new THREE.Fog(0xb8d4f2, (W / 2 - 8) * 0.6, W / 2 - 6);
 
   // Scene lights for the lit 3D character (world terrain/water shaders ignore Three.js lights)
-  scene.add(new THREE.HemisphereLight(0xfff4e6, 0x5a4a3c, 0.95));
+  const worldHemiLight = new THREE.HemisphereLight(0xfff4e6, 0x5a4a3c, 0.95);
+  scene.add(worldHemiLight);
   const worldKeyLight = new THREE.DirectionalLight(0xfff0dd, 1.25);
   worldKeyLight.position.set(-4.5, 6.0, 3.5);
   scene.add(worldKeyLight);
@@ -2612,6 +2613,7 @@ gl_FragColor=vec4(c,1.);}`,
   let disposed = false;
   let playerWet = false;
   let playerSprint = false;
+  let charShade = 1;
 
   const afterDraw = (cb: () => void) => {
     const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -2984,6 +2986,50 @@ gl_FragColor=vec4(c,1.);}`,
     pose(arm, BASE.arm, bob, wd, swingP, swinging);
     pose(item, BASE.item, bob, wd, swingP, swinging);
 
+    // Compute ground shadow height (terrain + rigid blocks + water) and sun occlusion shade
+    let groundY = -OY;
+    const maxScanY = Math.min(H - OY - 1, Math.floor(pos.y + 0.35));
+    const fx = Math.floor(pos.x);
+    const fz = Math.floor(pos.z);
+    for (let sy = maxScanY; sy >= -OY; sy--) {
+      if (get(fx, sy, fz)) {
+        groundY = sy + 1;
+        break;
+      }
+    }
+    for (const B of rigidBlocks) {
+      if (
+        B.p.y + 0.5 <= pos.y + 0.45 &&
+        Math.abs(B.p.x - pos.x) < 0.72 &&
+        Math.abs(B.p.z - pos.z) < 0.72
+      ) {
+        if (B.p.y + 0.5 > groundY) groundY = B.p.y + 0.5;
+      }
+    }
+    const wTopUnder = wSurf(fx, Math.floor(pos.y + 0.25), fz);
+    const shadowOnWater = wTopUnder > groundY && wTopUnder <= pos.y + 0.65;
+    if (shadowOnWater) groundY = wTopUnder;
+
+    let targetShade = 1;
+    for (let s = 1; s <= 10; s++) {
+      const dist = s * 0.65;
+      const b = get(
+        Math.floor(pos.x + SUN.x * dist),
+        Math.floor(pos.y + 1.15 + SUN.y * dist),
+        Math.floor(pos.z + SUN.z * dist),
+      );
+      if (b > 0 && b < 7) {
+        targetShade = 0.22;
+        break;
+      }
+      if (b === 7) {
+        targetShade = Math.min(targetShade, 0.52);
+      }
+    }
+    charShade += (targetShade - charShade) * Math.min(1, dt * 8);
+    worldKeyLight.intensity = 1.25 * charShade;
+    worldHemiLight.intensity = 0.52 + 0.43 * charShade;
+
     character.update({
       dt,
       time: now / 1000,
@@ -3002,6 +3048,9 @@ gl_FragColor=vec4(c,1.);}`,
       swingP,
       hold,
       mining,
+      groundY,
+      onWater: shadowOnWater,
+      shadeFactor: charShade,
     });
 
     camera.updateMatrixWorld();

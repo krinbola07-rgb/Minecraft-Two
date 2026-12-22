@@ -22,6 +22,9 @@ export interface PlayerCharacter {
     swingP: number;
     hold: HoldSlot;
     mining: boolean;
+    groundY: number;
+    onWater: boolean;
+    shadeFactor: number;
   }) => void;
   setVisible: (visible: boolean) => void;
   setHold: (hold: HoldSlot, blockMaterials: Record<number, THREE.MeshBasicMaterial[]>) => void;
@@ -617,6 +620,59 @@ export function createPlayerCharacter(
   const leftLegPivot = buildLeg(-1);
   const rightLegPivot = buildLeg(1);
 
+  // ---------------- DYNAMIC SUN-PROJECTED GROUND SHADOW ----------------
+  const shadowCanvas = document.createElement('canvas');
+  shadowCanvas.width = shadowCanvas.height = 32;
+  const sctx = shadowCanvas.getContext('2d')!;
+  const grad = sctx.createRadialGradient(16, 16, 2, 16, 16, 15.5);
+  grad.addColorStop(0, 'rgba(6, 10, 18, 0.92)');
+  grad.addColorStop(0.55, 'rgba(6, 10, 18, 0.55)');
+  grad.addColorStop(1, 'rgba(6, 10, 18, 0)');
+  sctx.fillStyle = grad;
+  sctx.fillRect(0, 0, 32, 32);
+  const shadowTex = trackTex(new THREE.CanvasTexture(shadowCanvas));
+
+  const makeShadowMat = (opacity: number) =>
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        map: shadowTex,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      }),
+    );
+
+  const shadowGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
+  shadowGeo.rotateX(-Math.PI / 2);
+
+  const shadowGroup = new THREE.Group();
+  root.add(shadowGroup);
+
+  // Horizontal direction opposite SUN = (-0.45, 0.6, 0.35) -> (+0.45, -0.35) normalized
+  const sunCastLen = Math.hypot(0.45, 0.35);
+  const sunCastX = 0.45 / sunCastLen;
+  const sunCastZ = -0.35 / sunCastLen;
+  const sunCastAngle = Math.atan2(sunCastX, sunCastZ);
+
+  const bodyShadowMat = makeShadowMat(0.52);
+  const bodyShadow = new THREE.Mesh(shadowGeo, bodyShadowMat);
+  bodyShadow.rotation.y = sunCastAngle;
+  shadowGroup.add(bodyShadow);
+
+  const headShadowMat = makeShadowMat(0.36);
+  const headShadow = new THREE.Mesh(shadowGeo, headShadowMat);
+  shadowGroup.add(headShadow);
+
+  const feetShadowGroup = new THREE.Group();
+  shadowGroup.add(feetShadowGroup);
+  const footShadowMatL = makeShadowMat(0.38);
+  const footShadowMatR = makeShadowMat(0.38);
+  const footShadowL = new THREE.Mesh(shadowGeo, footShadowMatL);
+  const footShadowR = new THREE.Mesh(shadowGeo, footShadowMatR);
+  feetShadowGroup.add(footShadowL, footShadowR);
+
   // Animation state
   let walkPhase = 0;
   let blinkTimer = 1.6;
@@ -656,6 +712,9 @@ export function createPlayerCharacter(
       swingP,
       hold,
       mining,
+      groundY,
+      onWater,
+      shadeFactor,
     }) => {
       root.position.set(x, y, z);
       root.rotation.y = yaw;
@@ -793,6 +852,40 @@ export function createPlayerCharacter(
 
       // Subtle mouth expression when jumping or mining
       mouth.scale.y = !onGround && vy > 2 ? 1.7 : mining ? 1.35 : 1;
+
+      // Update dynamic sun-projected ground shadow
+      const heightAbove = Math.max(0, y - groundY);
+      const heightFade = Math.max(0, 1 - heightAbove / 6.5);
+      shadowGroup.visible = heightFade > 0.02;
+      if (shadowGroup.visible) {
+        shadowGroup.position.set(0, groundY - y + 0.022, 0);
+        // Counter-rotate root yaw so the cast direction stays aligned with world SUN
+        shadowGroup.rotation.y = -yaw;
+        feetShadowGroup.rotation.y = yaw;
+
+        const airScale = Math.max(0.45, 1 - heightAbove * 0.09);
+        const waterMul = onWater ? 0.45 : 1;
+        const shadeMul = 0.45 + 0.55 * shadeFactor;
+        const alphaBase = heightFade * waterMul * shadeMul;
+
+        const castOffset = 0.18 + Math.min(1.4, heightAbove * 0.32);
+        bodyShadow.position.set(sunCastX * castOffset, 0, sunCastZ * castOffset);
+        bodyShadow.scale.set(0.84 * airScale, 1, 1.18 * airScale);
+        bodyShadowMat.opacity = 0.52 * alphaBase;
+
+        const headOffset = castOffset + 0.48;
+        headShadow.position.set(sunCastX * headOffset, 0.002, sunCastZ * headOffset);
+        headShadow.scale.set(0.66 * airScale, 1, 0.66 * airScale);
+        headShadowMat.opacity = 0.34 * alphaBase;
+
+        const strideShift = stride * 0.24;
+        footShadowL.position.set(-0.12, 0.003, -strideShift);
+        footShadowR.position.set(0.12, 0.003, strideShift);
+        footShadowL.scale.set(0.32 * airScale, 1, 0.38 * airScale);
+        footShadowR.scale.set(0.32 * airScale, 1, 0.38 * airScale);
+        footShadowMatL.opacity = 0.38 * alphaBase;
+        footShadowMatR.opacity = 0.38 * alphaBase;
+      }
     },
     dispose: () => {
       for (const d of disposables) d.dispose();
