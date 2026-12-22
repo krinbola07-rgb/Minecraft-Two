@@ -1,0 +1,6 @@
+{
+  "name": "Minecraft 2",
+  "description": "Jogo de blocos em primeira pessoa em 3D com água que flui, física de blocos e árvores, nuvens volumétricas e controles para PC e celular.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

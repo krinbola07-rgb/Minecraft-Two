@@ -1,0 +1,535 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #f4f4f4;
+  --dim: rgba(10, 14, 20, 0.72);
+  --sa-t: env(safe-area-inset-top, 0px);
+  --sa-b: env(safe-area-inset-bottom, 0px);
+  --sa-l: env(safe-area-inset-left, 0px);
+  --sa-r: env(safe-area-inset-right, 0px);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+  font-family: "Press Start 2P", monospace, sans-serif;
+  color: var(--ink);
+  touch-action: none;
+}
+
+#worldCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+#cross {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  pointer-events: none;
+  mix-blend-mode: difference;
+  z-index: 4;
+}
+#cross::before,
+#cross::after {
+  content: "";
+  position: absolute;
+  background: #fff;
+}
+#cross::before {
+  left: 8px;
+  top: 0;
+  width: 2px;
+  height: 18px;
+}
+#cross::after {
+  top: 8px;
+  left: 0;
+  height: 2px;
+  width: 18px;
+}
+
+#uw {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(30, 110, 160, 0.3),
+    rgba(8, 50, 100, 0.55)
+  );
+  z-index: 2;
+}
+
+#fps {
+  position: fixed;
+  left: calc(10px + var(--sa-l));
+  top: calc(8px + var(--sa-t));
+  font: 8px "Press Start 2P", monospace;
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+  z-index: 4;
+  font-variant-numeric: tabular-nums;
+}
+
+#ov {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.65s ease;
+  touch-action: pan-y;
+}
+#ov.ready {
+  opacity: 1;
+}
+
+#shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+      ellipse at 50% 50%,
+      rgba(0, 0, 0, 0) 38%,
+      rgba(0, 0, 0, 0.62) 100%
+    ),
+    linear-gradient(
+      rgba(0, 0, 0, 0.55),
+      rgba(0, 0, 0, 0) 32%,
+      rgba(0, 0, 0, 0) 62%,
+      rgba(0, 0, 0, 0.72)
+    );
+}
+
+#mwrap {
+  position: relative;
+  z-index: 1;
+  width: min(94vw, 640px);
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(8px, 2vh, 14px);
+  padding: calc(14px + var(--sa-t)) 8px calc(32px + var(--sa-b));
+}
+#mwrap::-webkit-scrollbar {
+  display: none;
+}
+
+#logoBox {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  max-width: 100%;
+  margin-bottom: clamp(6px, 2.4vh, 22px);
+  animation: fl 4.5s ease-in-out infinite alternate;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55));
+}
+
+@keyframes fl {
+  to {
+    transform: translateY(-5px);
+  }
+}
+
+#logo {
+  position: static;
+  display: block;
+  image-rendering: pixelated;
+  max-width: 100%;
+}
+
+#splash {
+  position: absolute;
+  right: 2px;
+  bottom: -10px;
+  transform: rotate(-13deg);
+  transform-origin: center;
+  color: #ff0;
+  font-size: clamp(8px, 2.1vh, 12px);
+  text-shadow: 2px 2px #3f3f00;
+  white-space: nowrap;
+  animation: pl 0.55s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes pl {
+  from {
+    scale: 1;
+  }
+  to {
+    scale: 1.1;
+  }
+}
+
+.scr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(6px, 1.4vh, 10px);
+  width: min(92vw, 440px);
+  flex-shrink: 0;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.mb {
+  width: 100%;
+  flex: 0 0 auto;
+  height: clamp(36px, 6.4vh, 48px);
+  font: clamp(9px, 2vh, 13px) "Press Start 2P", monospace;
+  color: #fff;
+  text-shadow: 2px 2px #3c3c3c;
+  background: linear-gradient(rgba(130, 130, 130, 0.55), rgba(60, 60, 60, 0.55)),
+    var(--stone, #777);
+  background-color: #777;
+  border: 2px solid #000;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.42),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.5);
+  image-rendering: pixelated;
+  cursor: pointer;
+  padding: 0 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  touch-action: manipulation;
+}
+
+.row > .mb {
+  flex: 1 1 0%;
+  width: auto;
+}
+
+.mb:hover,
+.mb:focus-visible {
+  background: linear-gradient(
+      rgba(120, 135, 215, 0.7),
+      rgba(70, 80, 150, 0.7)
+    ),
+    var(--stone, #777);
+  color: #ffffa0;
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+
+.mb:active {
+  filter: brightness(0.82);
+}
+
+.mb.big {
+  height: clamp(40px, 7.2vh, 54px);
+  font-size: clamp(10px, 2.3vh, 14px);
+}
+
+.sw {
+  position: relative;
+  width: 100%;
+  flex: 0 0 auto;
+  height: clamp(36px, 6.4vh, 48px);
+}
+
+.sw input {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.35)),
+    var(--stone, #555);
+  background-color: #444;
+  box-shadow: 0 0 0 2px #000 inset;
+  border: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.sw input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: clamp(36px, 6.4vh, 48px);
+  background: #a8a8a8;
+  border: 2px solid #000;
+  box-shadow: inset 2px 2px #e4e4e4, inset -2px -2px #6a6a6a;
+}
+
+.sw input::-moz-range-thumb {
+  width: 12px;
+  height: clamp(32px, 6vh, 44px);
+  background: #a8a8a8;
+  border: 2px solid #000;
+  border-radius: 0;
+  box-shadow: inset 2px 2px #e4e4e4, inset -2px -2px #6a6a6a;
+}
+
+.sw span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: clamp(8px, 1.9vh, 12px) "Press Start 2P", monospace;
+  color: #fff;
+  text-shadow: 2px 2px #3c3c3c;
+  pointer-events: none;
+}
+
+h2.mt {
+  font-size: clamp(10px, 2.4vh, 14px);
+  margin: 0 0 4px;
+  color: #fff;
+  text-shadow: 2px 2px #333;
+  font-weight: 400;
+}
+
+.ctl-list {
+  background: rgba(0, 0, 0, 0.56);
+  padding: 10px 12px;
+  border: 2px solid #000;
+  width: 100%;
+  box-shadow: inset 2px 2px rgba(255, 255, 255, 0.18);
+  list-style: none;
+  margin: 0;
+  font-size: clamp(8px, 1.6vh, 10px);
+  line-height: 2;
+}
+
+.ctl-list li b {
+  display: inline-block;
+  min-width: 118px;
+  color: #9fd0ff;
+  font-weight: 400;
+}
+
+#foot {
+  position: absolute;
+  left: calc(12px + var(--sa-l));
+  right: calc(12px + var(--sa-r));
+  bottom: calc(8px + var(--sa-b));
+  display: flex;
+  justify-content: space-between;
+  font-size: 8px;
+  color: #e8e8e8;
+  text-shadow: 1px 1px #000;
+  pointer-events: none;
+  z-index: 1;
+}
+
+@media (max-height: 500px) {
+  #ov.sub #logoBox {
+    display: none;
+  }
+  #mwrap {
+    gap: 6px;
+    padding: calc(8px + var(--sa-t)) 8px calc(24px + var(--sa-b));
+  }
+  #logoBox {
+    margin-bottom: 6px;
+  }
+}
+
+/* Touch controls */
+#touch {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+#touch > * {
+  pointer-events: auto;
+}
+
+#stick {
+  position: absolute;
+  left: calc(20px + var(--sa-l));
+  bottom: calc(24px + var(--sa-b));
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.12);
+  touch-action: none;
+}
+
+#knob {
+  position: absolute;
+  left: 36px;
+  top: 36px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.65);
+  pointer-events: none;
+}
+
+.tb {
+  position: absolute;
+  right: calc(18px + var(--sa-r));
+  width: 96px;
+  height: 54px;
+  border: 3px solid rgba(255, 255, 255, 0.6);
+  background: rgba(20, 20, 20, 0.55);
+  color: #fff;
+  font: 8px "Press Start 2P", monospace;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 4px;
+}
+
+.tb:active {
+  background: rgba(80, 95, 160, 0.7);
+}
+
+#bBreak {
+  bottom: calc(96px + var(--sa-b));
+}
+#bPlace {
+  bottom: calc(32px + var(--sa-b));
+}
+#bJump {
+  right: calc(124px + var(--sa-r));
+  bottom: calc(32px + var(--sa-b));
+}
+#bItem {
+  right: calc(124px + var(--sa-r));
+  bottom: calc(96px + var(--sa-b));
+  flex-direction: column;
+  gap: 4px;
+}
+
+#bMenu {
+  position: absolute;
+  right: calc(14px + var(--sa-r));
+  top: calc(10px + var(--sa-t));
+  width: 46px;
+  height: 44px;
+  border: 3px solid rgba(255, 255, 255, 0.6);
+  background: rgba(20, 20, 20, 0.55);
+  color: #fff;
+  font: 10px "Press Start 2P", monospace;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+/* Desktop hotbar */
+#hotbar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + var(--sa-b));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: rgba(16, 18, 22, 0.68);
+  border: 2px solid #000;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.22);
+  z-index: 4;
+  pointer-events: auto;
+}
+
+.hb-slot {
+  width: 44px;
+  height: 44px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  color: #d8d8d8;
+  font: 7px "Press Start 2P", monospace;
+  padding: 0;
+}
+
+.hb-slot.active {
+  border-color: #fff;
+  background: rgba(110, 125, 190, 0.55);
+  color: #ffffa0;
+}
+
+.hb-swatch {
+  width: 18px;
+  height: 18px;
+  border: 1px solid #000;
+  box-shadow: inset 1px 1px rgba(255, 255, 255, 0.35);
+}
+
+#camBtn {
+  position: fixed;
+  right: calc(12px + var(--sa-r));
+  top: calc(10px + var(--sa-t));
+  height: 30px;
+  padding: 0 10px;
+  border: 2px solid #000;
+  background: rgba(16, 18, 22, 0.72);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.22);
+  color: #f4f4f4;
+  font: 8px "Press Start 2P", monospace;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  z-index: 4;
+  pointer-events: auto;
+}
+#camBtn:hover {
+  color: #ffffa0;
+  border-color: #fff;
+}
+
+#bCam {
+  position: absolute;
+  right: calc(68px + var(--sa-r));
+  top: calc(10px + var(--sa-t));
+  height: 44px;
+  padding: 0 10px;
+  border: 3px solid rgba(255, 255, 255, 0.6);
+  background: rgba(20, 20, 20, 0.55);
+  color: #fff;
+  font: 8px "Press Start 2P", monospace;
+  touch-action: manipulation;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#bCam:active {
+  background: rgba(80, 95, 160, 0.7);
+}
+
