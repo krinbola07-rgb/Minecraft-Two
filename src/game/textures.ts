@@ -1,4 +1,12 @@
 import * as THREE from 'three';
+import type { CharacterAppearance, OutfitStyle } from './types';
+
+export function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const n = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16);
+  if (Number.isNaN(n)) return [196, 142, 106];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
 
 function createRng(seed: number) {
   let s = seed;
@@ -31,6 +39,7 @@ export interface BlockResources {
   PC: Record<number, number>;
   arm: THREE.Group;
   armFns: ArmPaletteFns;
+  updateArmAppearance: (appearance: CharacterAppearance) => void;
   itemGeo: THREE.BoxGeometry;
   particleGeo: THREE.BoxGeometry;
   blockGeo: THREE.BoxGeometry;
@@ -493,8 +502,20 @@ gl_FragColor.rgb *= mix(vec3(.36,.32,.3), vec3(.56,.65,.8), vWN.y * .5 + .5) * .
       m((x, y) => fn(x, 7)),
     ]);
   };
+  let curSkinRgb: [number, number, number] = [196, 142, 106];
+  let curCoatRgb: [number, number, number] = [46, 106, 142];
+  let curOutfitStyle: OutfitStyle = 'coat';
+
+  const scaleRgb = (c: [number, number, number], k: number): [number, number, number] => [
+    Math.min(255, Math.max(0, (c[0] * k) | 0)),
+    Math.min(255, Math.max(0, (c[1] * k) | 0)),
+    Math.min(255, Math.max(0, (c[2] * k) | 0)),
+  ];
+
   const glove = (u: number, l: number) => {
-    if ((u === 2 || u === 13) && l % 3 !== 2) return sh([214, 176, 122], 0.06);
+    if ((u === 2 || u === 13) && l % 3 !== 2) {
+      return sh(scaleRgb(curSkinRgb, 1.12), 0.06);
+    }
     if (l >= 2 && l <= 6 && u >= 4 && u <= 11)
       return sh(l === 2 || l === 6 ? [64, 38, 22] : [108, 68, 40], 0.14);
     if (u === 0 || u === 15 || l === 0) return sh([92, 56, 32], 0.14);
@@ -510,13 +531,34 @@ gl_FragColor.rgb *= mix(vec3(.36,.32,.3), vec3(.56,.65,.8), vWN.y * .5 + .5) * .
       0.16,
     );
   const coat = (u: number, l: number) => {
-    if (l <= 1) return sh([22, 48, 70], 0.12);
-    if (l === 2) return sh(u % 2 ? [186, 194, 204] : [34, 80, 110], 0.06);
+    if (l <= 1) return sh(scaleRgb(curCoatRgb, 0.48), 0.12);
+    if (l === 2) {
+      if (curOutfitStyle === 'armor') {
+        return sh(u % 2 ? [196, 204, 214] : [126, 134, 146], 0.08);
+      }
+      if (curOutfitStyle === 'hoodie') {
+        return sh(scaleRgb(curCoatRgb, 0.72), 0.1);
+      }
+      return sh(u % 2 ? [186, 194, 204] : scaleRgb(curCoatRgb, 0.74), 0.06);
+    }
     if (u === 8 || (l === 7 && u < 6) || (l === 11 && u > 9))
-      return sh([30, 72, 102], 0.1);
-    return sh([46, 106, 142], 0.16);
+      return sh(scaleRgb(curCoatRgb, 0.68), 0.1);
+    return sh(curCoatRgb, 0.16);
   };
-  const skinFn = () => sh([196, 142, 106], 0.1);
+  const skinFn = () => sh(curSkinRgb, 0.1);
+
+  const redrawTex = (t: THREE.Texture, fn: (x: number, y: number) => string) => {
+    const c = t.image as HTMLCanvasElement;
+    const g = c.getContext('2d')!;
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        g.fillStyle = fn(x, y);
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+    t.needsUpdate = true;
+  };
+
   const sleeve = limb(0.37, 0.56, coat);
   sleeve.position.z = -0.28;
   const skin = limb(0.335, 0.12, skinFn);
@@ -526,6 +568,36 @@ gl_FragColor.rgb *= mix(vec3(.36,.32,.3), vec3(.56,.65,.8), vWN.y * .5 + .5) * .
   const cuff = limb(0.39, 0.1, gloveCuff);
   cuff.position.z = -0.69;
   arm.add(sleeve, skin, gl, cuff);
+
+  const limbFaceFns = (fn: (x: number, y: number) => string) => [
+    (x: number, y: number) => fn(y, 15 - x),
+    (x: number, y: number) => fn(y, x),
+    (x: number, y: number) => fn(x, y),
+    (x: number, y: number) => fn(x, 15 - y),
+    (x: number, y: number) => fn(x, 7),
+    (x: number, y: number) => fn(x, 7),
+  ];
+
+  const updateArmAppearance = (appearance: CharacterAppearance) => {
+    curSkinRgb = hexToRgb(appearance.skinTone);
+    curCoatRgb = hexToRgb(appearance.outfitColor);
+    curOutfitStyle = appearance.outfitStyle;
+    const armScaleX = appearance.gender === 'girl' ? 0.86 : 1;
+    arm.scale.set(armScaleX, armScaleX, 1);
+
+    const sleeveMats = sleeve.material as THREE.MeshLambertMaterial[];
+    const skinMats = skin.material as THREE.MeshLambertMaterial[];
+    const glMats = gl.material as THREE.MeshLambertMaterial[];
+
+    const coatFns = limbFaceFns(coat);
+    const skinFns = limbFaceFns(skinFn);
+    const glFns = limbFaceFns(glove);
+    for (let i = 0; i < 6; i++) {
+      if (sleeveMats[i].map) redrawTex(sleeveMats[i].map!, coatFns[i]);
+      if (skinMats[i].map) redrawTex(skinMats[i].map!, skinFns[i]);
+      if (glMats[i].map) redrawTex(glMats[i].map!, glFns[i]);
+    }
+  };
 
   const blockGeo = new THREE.BoxGeometry(1, 1, 1);
   const itemGeo = new THREE.BoxGeometry(0.56, 0.56, 0.56);
@@ -570,6 +642,7 @@ gl_FragColor.rgb *= mix(vec3(.36,.32,.3), vec3(.56,.65,.8), vWN.y * .5 + .5) * .
       gloveCuff,
       glove,
     },
+    updateArmAppearance,
     itemGeo,
     particleGeo,
     blockGeo,

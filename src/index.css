@@ -126,7 +126,7 @@ body,
 #mwrap {
   position: relative;
   z-index: 1;
-  width: min(94vw, 640px);
+  width: min(96vw, 780px);
   max-height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
@@ -532,4 +532,197 @@ h2.mt {
 #bCam:active {
   background: rgba(80, 95, 160, 0.7);
 }
+
+#pauseBtn {
+  position: fixed;
+  right: calc(12px + var(--sa-r));
+  top: calc(46px + var(--sa-t));
+  height: 28px;
+  padding: 0 10px;
+  border: 2px solid #000;
+  background: rgba(16, 18, 22, 0.72);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.22);
+  color: #f4f4f4;
+  font: 8px "Press Start 2P", monospace;
+  cursor: pointer;
+  z-index: 4;
+  pointer-events: auto;
+}
+#pauseBtn:hover {
+  color: #ffffa0;
+  border-color: #fff;
+}
+
+/* Title Menu + Rotatable 3D Character Preview */
+.title-grid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 3vw, 24px);
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.title-grid #s-main {
+  width: min(92vw, 360px);
+}
+
+.char-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(44vw, 220px);
+  min-width: 185px;
+  flex-shrink: 0;
+}
+
+.char-viewport {
+  position: relative;
+  width: 100%;
+  height: clamp(195px, 35vh, 275px);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  cursor: grab;
+  touch-action: none;
+}
+.char-viewport:active {
+  cursor: grabbing;
+}
+
+.char-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6px;
+  text-align: center;
+  font-size: 7px;
+  color: rgba(255, 255, 255, 0.78);
+  text-shadow: 1px 1px #000;
+  pointer-events: none;
+}
+
+/* Customizar Studio */
+.custom-layout {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 12px;
+  width: min(96vw, 760px);
+  flex-wrap: wrap;
+}
+
+.custom-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: min(42vw, 225px);
+  min-width: 180px;
+}
+
+.custom-stage .char-viewport {
+  height: clamp(210px, 38vh, 300px);
+}
+
+.custom-panel {
+  flex: 1 1 300px;
+  min-width: 260px;
+  max-width: 480px;
+  background: rgba(12, 16, 24, 0.76);
+  border: 2px solid #000;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.16);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tab-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.tab-btn {
+  height: 30px;
+  border: 2px solid #000;
+  background: rgba(45, 50, 62, 0.85);
+  color: #dcdcdc;
+  font: 8px "Press Start 2P", monospace;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.tab-btn.active {
+  background: rgba(95, 112, 188, 0.9);
+  color: #ffffa0;
+  border-color: #fff;
+}
+
+.opt-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.opt-label {
+  font-size: 8px;
+  color: #9fd0ff;
+  text-shadow: 1px 1px #000;
+}
+
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+}
+
+.choice-btn {
+  height: 30px;
+  border: 2px solid #000;
+  background: rgba(34, 38, 48, 0.9);
+  color: #eee;
+  font: 8px "Press Start 2P", monospace;
+  cursor: pointer;
+  padding: 0 6px;
+}
+.choice-btn.active {
+  background: rgba(95, 112, 188, 0.92);
+  color: #ffffa0;
+  border-color: #fff;
+}
+
+.swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.color-swatch {
+  width: 28px;
+  height: 28px;
+  border: 2px solid #000;
+  box-shadow: inset 1px 1px rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  padding: 0;
+}
+.color-swatch.active {
+  border-color: #fff;
+  outline: 2px solid #ffffa0;
+}
+
+/* In-Game Pause Overlay */
+#pauseOv {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 12, 20, 0.62);
+  padding: 14px;
+}
+
 

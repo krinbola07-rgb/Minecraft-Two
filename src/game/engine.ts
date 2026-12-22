@@ -3,11 +3,13 @@ import { createPlayerCharacter } from './character';
 import { createBlockResources } from './textures';
 import type {
   CameraMode,
+  CharacterAppearance,
   EngineCallbacks,
   GameOptions,
   HoldSlot,
   QualityTier,
 } from './types';
+import { DEFAULT_APPEARANCE } from './types';
 
 function detectSoftwareGl(): boolean {
   try {
@@ -26,9 +28,14 @@ function detectSoftwareGl(): boolean {
 
 export interface GameEngine {
   play: () => void;
-  openMenu: () => void;
+  openPause: () => void;
+  saveAndQuitToTitle: () => void;
   newWorld: () => void;
   updateOptions: (opt: GameOptions) => void;
+  setAppearance: (appearance: CharacterAppearance) => void;
+  setPreviewElement: (el: HTMLElement | null) => void;
+  rotatePreview: (deltaYaw: number) => void;
+  setPreviewFocus: (focus: 'full' | 'face') => void;
   setHold: (slot: HoldSlot) => void;
   cycleHold: (delta: number) => void;
   cycleCameraMode: () => void;
@@ -44,6 +51,7 @@ export interface GameEngine {
 export function createGameEngine(
   canvas: HTMLCanvasElement,
   initialOpt: GameOptions,
+  initialAppearance: CharacterAppearance,
   callbacks: EngineCallbacks,
 ): GameEngine {
   const isSoftwareGl = detectSoftwareGl();
@@ -261,9 +269,56 @@ export function createGameEngine(
     }
   };
 
+  let savedPos: { x: number; y: number; z: number; yaw: number; pitch: number; hold: HoldSlot } | null =
+    null;
+  try {
+    const rawSave = localStorage.getItem('mc2world');
+    if (rawSave) {
+      const parsed = JSON.parse(rawSave) as {
+        SX?: number;
+        SZ?: number;
+        ox?: number;
+        oz?: number;
+        x?: number;
+        y?: number;
+        z?: number;
+        yaw?: number;
+        pitch?: number;
+        hold?: HoldSlot;
+        edits?: [string, number][];
+      };
+      if (typeof parsed.SX === 'number' && typeof parsed.SZ === 'number') {
+        SX = parsed.SX;
+        SZ = parsed.SZ;
+        ox = parsed.ox ?? 0;
+        oz = parsed.oz ?? 0;
+        if (Array.isArray(parsed.edits)) {
+          for (const [k, v] of parsed.edits) edits.set(k, v);
+        }
+        if (
+          typeof parsed.x === 'number' &&
+          typeof parsed.y === 'number' &&
+          typeof parsed.z === 'number'
+        ) {
+          savedPos = {
+            x: parsed.x,
+            y: parsed.y,
+            z: parsed.z,
+            yaw: parsed.yaw ?? 0,
+            pitch: parsed.pitch ?? 0,
+            hold: parsed.hold ?? 0,
+          };
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt save
+  }
+
   gen();
 
   const res = createBlockResources(W, H, OY, org, QU, cuTime);
+  res.updateArmAppearance(initialAppearance);
   const {
     T,
     physT,
@@ -300,9 +355,30 @@ export function createGameEngine(
   worldRimLight.position.set(4, 2, -3);
   scene.add(worldRimLight);
 
-  const character = createPlayerCharacter(res.armFns, physT);
+  const character = createPlayerCharacter(res.armFns, physT, initialAppearance);
   character.setVisible(false);
   scene.add(character.group);
+
+  // Interactive 3D Character Preview Scene (Title & Customizer)
+  const previewScene = new THREE.Scene();
+  const previewCam = new THREE.PerspectiveCamera(36, 1, 0.1, 20);
+  previewScene.add(new THREE.HemisphereLight(0xfff6ea, 0x5c4d3e, 1.05));
+  const prevKeyLight = new THREE.DirectionalLight(0xfff0dd, 1.35);
+  prevKeyLight.position.set(-2.5, 3.8, 3.5);
+  previewScene.add(prevKeyLight);
+  const prevRimLight = new THREE.DirectionalLight(0x9fd0ff, 0.6);
+  prevRimLight.position.set(2.8, 1.5, -2.5);
+  previewScene.add(prevRimLight);
+
+  const previewChar = createPlayerCharacter(res.armFns, physT, initialAppearance);
+  previewScene.add(previewChar.group);
+
+  let previewEl: HTMLElement | null = null;
+  let previewYaw = Math.PI - 0.35;
+  let previewFocus: 'full' | 'face' = 'full';
+  let prevCamY = 1.05;
+  let prevCamZ = 3.15;
+  let prevLookY = 0.92;
 
   // Flowing water mesh & shader
   const waterU = { gt: { value: 0 } };
@@ -755,10 +831,10 @@ vec4 mvPosition=modelViewMatrix*w;gl_Position=projectionMatrix*mvPosition;`,
     item: { p: [0.78, -0.7, -1.15] as const, r: [0.38, 0.75, 0] as const },
   };
 
-  let hold: HoldSlot = 0;
+  let hold: HoldSlot = savedPos?.hold ?? 0;
   let equipT = 1;
-  let cameraMode: CameraMode = 'third';
-  const CAMERA_ORDER: CameraMode[] = ['third', 'front', 'first'];
+  let cameraMode: CameraMode = 'first';
+  const CAMERA_ORDER: CameraMode[] = ['first', 'third', 'front'];
   const setCameraMode = (mode: CameraMode) => {
     cameraMode = mode;
     callbacks.onCameraModeChange(mode);
@@ -774,10 +850,22 @@ vec4 mvPosition=modelViewMatrix*w;gl_Position=projectionMatrix*mvPosition;`,
     equipT = 0;
     if (h) item.material = T[h];
     character.setHold(h, physT);
+    previewChar.setHold(h, physT);
     callbacks.onHoldChange(h);
   };
+  if (hold) {
+    item.material = T[hold];
+    character.setHold(hold, physT);
+    previewChar.setHold(hold, physT);
+  }
   const cycleHold = (d: number) => {
     setHold((((hold + d) % 5 + 5) % 5) as HoldSlot);
+  };
+
+  const setAppearance = (appearance: CharacterAppearance) => {
+    res.updateArmAppearance(appearance);
+    character.applyAppearance(appearance);
+    previewChar.applyAppearance(appearance);
   };
 
   const pose = (
@@ -834,21 +922,25 @@ vec4 mvPosition=modelViewMatrix*w;gl_Position=projectionMatrix*mvPosition;`,
       pos.y += 1;
     }
   };
-  spawn();
+  if (savedPos) {
+    pos.set(savedPos.x, savedPos.y, savedPos.z);
+  } else {
+    spawn();
+  }
 
   let vx = 0;
   let vy = 0;
   let vz = 0;
   let onGround = false;
-  let yaw = 0;
-  let pitch = 0;
+  let yaw = savedPos?.yaw ?? 0;
+  let pitch = savedPos?.pitch ?? 0;
   let wd = 0;
   let bob = 0;
   let fov = opt.fov;
   const keys: Record<string, boolean> = {};
   const joy = { x: 0, y: 0 };
   let active = false;
-  let inMenu = true;
+  let menuKind: 'title' | 'pause' | 'none' = 'title';
   let started = false;
   let mining = false;
   let mining2 = false;
@@ -2333,11 +2425,68 @@ gl_FragColor=vec4(c,1.);}`,
     panoU.tf.value = Math.max(0.577, 0.7 / asp);
     renderer.setRenderTarget(null);
     renderer.render(panoScene, cloudCam);
+
+    // Render interactive 3D player character inside DOM preview box when visible
+    if (panoReady && previewEl) {
+      const rect = previewEl.getBoundingClientRect();
+      if (rect.width > 8 && rect.height > 8) {
+        const vpX = rect.left;
+        const vpY = window.innerHeight - rect.bottom;
+        const vpW = rect.width;
+        const vpH = rect.height;
+
+        const targetY = previewFocus === 'face' ? 1.52 : 1.05;
+        const targetZ = previewFocus === 'face' ? 1.55 : 3.15;
+        const targetLookY = previewFocus === 'face' ? 1.46 : 0.92;
+        prevCamY += (targetY - prevCamY) * 0.14;
+        prevCamZ += (targetZ - prevCamZ) * 0.14;
+        prevLookY += (targetLookY - prevLookY) * 0.14;
+
+        previewCam.aspect = vpW / vpH;
+        previewCam.position.set(0, prevCamY, prevCamZ);
+        previewCam.lookAt(0, prevLookY, 0);
+        previewCam.updateProjectionMatrix();
+
+        previewChar.setVisible(true);
+        previewChar.update({
+          dt: 1 / 60,
+          time: t,
+          x: 0,
+          y: 0,
+          z: 0,
+          yaw: previewYaw,
+          pitch: 0,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          onGround: true,
+          wet: false,
+          sprint: false,
+          swinging: false,
+          swingP: 0,
+          hold,
+          mining: false,
+          groundY: 0,
+          onWater: false,
+          shadeFactor: 1,
+          isPreview: true,
+        });
+
+        renderer.setScissorTest(true);
+        renderer.setScissor(vpX, vpY, vpW, vpH);
+        renderer.setViewport(vpX, vpY, vpW, vpH);
+        renderer.clearDepth();
+        renderer.render(previewScene, previewCam);
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+      }
+    }
   };
 
   // Input listeners
-  const openMenu = () => {
-    inMenu = true;
+  const openPause = () => {
+    if (menuKind === 'title') return;
+    menuKind = 'pause';
     active = false;
     desktopFallbackMode = false;
     mining = false;
@@ -2346,7 +2495,47 @@ gl_FragColor=vec4(c,1.);}`,
     joy.y = 0;
     for (const k in keys) keys[k] = false;
     callbacks.onActiveChange(false);
-    callbacks.onMenuOpen();
+    callbacks.onPauseOpen();
+    if (document.pointerLockElement) {
+      try {
+        document.exitPointerLock();
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const saveAndQuitToTitle = () => {
+    try {
+      localStorage.setItem(
+        'mc2world',
+        JSON.stringify({
+          SX,
+          SZ,
+          ox,
+          oz,
+          x: pos.x,
+          y: pos.y,
+          z: pos.z,
+          yaw,
+          pitch,
+          hold,
+          edits: Array.from(edits.entries()),
+        }),
+      );
+    } catch {
+      // ignore quota errors
+    }
+    menuKind = 'title';
+    active = false;
+    started = false;
+    desktopFallbackMode = false;
+    mining = false;
+    mining2 = false;
+    joy.x = 0;
+    joy.y = 0;
+    for (const k in keys) keys[k] = false;
+    callbacks.onActiveChange(false);
     if (document.pointerLockElement) {
       try {
         document.exitPointerLock();
@@ -2364,11 +2553,11 @@ gl_FragColor=vec4(c,1.);}`,
       setHold(Number(e.code[5]) as HoldSlot);
     }
     if (e.code === 'Digit5' || e.code === 'Digit0') setHold(0);
-    if ((e.code === 'KeyV' || e.code === 'KeyC' || e.code === 'F5') && !inMenu) {
+    if ((e.code === 'KeyV' || e.code === 'KeyC' || e.code === 'F5') && menuKind === 'none') {
       cycleCameraMode();
     }
-    if (e.code === 'Escape' && !inMenu) {
-      openMenu();
+    if (e.code === 'Escape' && menuKind === 'none') {
+      openPause();
     }
   };
   const onKeyUp = (e: KeyboardEvent) => {
@@ -2391,7 +2580,7 @@ gl_FragColor=vec4(c,1.);}`,
     const locked = document.pointerLockElement === canvas;
     if (locked) {
       active = true;
-      inMenu = false;
+      menuKind = 'none';
       desktopFallbackMode = false;
       callbacks.onActiveChange(true);
     } else if (!desktopFallbackMode) {
@@ -2399,8 +2588,8 @@ gl_FragColor=vec4(c,1.);}`,
       mining = false;
       mining2 = false;
       callbacks.onActiveChange(false);
-      if (started && !inMenu) {
-        openMenu();
+      if (started && menuKind === 'none') {
+        openPause();
       }
     }
   };
@@ -2534,8 +2723,8 @@ gl_FragColor=vec4(c,1.);}`,
   const play = () => {
     if (!panoReady) return;
     started = true;
+    menuKind = 'none';
     if (LOW) {
-      inMenu = false;
       active = true;
       callbacks.onActiveChange(true);
       return;
@@ -2545,18 +2734,18 @@ gl_FragColor=vec4(c,1.);}`,
       if (maybePromise && typeof maybePromise.then === 'function') {
         maybePromise
           .then(() => {
-            inMenu = false;
+            menuKind = 'none';
           })
           .catch(() => {
             desktopFallbackMode = true;
-            inMenu = false;
+            menuKind = 'none';
             active = true;
             callbacks.onActiveChange(true);
           });
       } else {
-        inMenu = false;
+        menuKind = 'none';
         window.setTimeout(() => {
-          if (!inMenu && document.pointerLockElement !== canvas) {
+          if (menuKind === 'none' && document.pointerLockElement !== canvas) {
             desktopFallbackMode = true;
             active = true;
             callbacks.onActiveChange(true);
@@ -2565,13 +2754,18 @@ gl_FragColor=vec4(c,1.);}`,
       }
     } catch {
       desktopFallbackMode = true;
-      inMenu = false;
+      menuKind = 'none';
       active = true;
       callbacks.onActiveChange(true);
     }
   };
 
   const newWorld = () => {
+    try {
+      localStorage.removeItem('mc2world');
+    } catch {
+      // ignore
+    }
     SX = Math.floor(Math.random() * 9000) + 100;
     SZ = Math.floor(Math.random() * 9000) + 100;
     edits.clear();
@@ -2652,7 +2846,7 @@ gl_FragColor=vec4(c,1.);}`,
     const dt = Math.min(0.05, Math.max(0.001, raw / 1000));
     last = now;
 
-    if (inMenu) {
+    if (menuKind === 'title') {
       panoFrame(now);
       scheduleNext();
       return;
@@ -2776,23 +2970,25 @@ gl_FragColor=vec4(c,1.);}`,
       rebuild();
     }
 
-    waterU.gt.value = now / 1000;
-    wAcc += dt;
-    if (wAcc >= 0.14) {
-      wAcc = 0;
-      wStep(LOW ? 500 : 900);
-    }
-    if (groups.length) stepGroups(dt);
-    if (rigidBlocks.length) stepRigidBlocks(dt);
-    if (dirty && (now - lastRB > 80 || !groups.length)) {
-      dirty = false;
-      lastRB = now;
-      rebuild();
-    }
-    if (waterDirty && now - lastWB > 90) {
-      waterDirty = false;
-      lastWB = now;
-      buildWater();
+    if (menuKind === 'none') {
+      waterU.gt.value = now / 1000;
+      wAcc += dt;
+      if (wAcc >= 0.14) {
+        wAcc = 0;
+        wStep(LOW ? 500 : 900);
+      }
+      if (groups.length) stepGroups(dt);
+      if (rigidBlocks.length) stepRigidBlocks(dt);
+      if (dirty && (now - lastRB > 80 || !groups.length)) {
+        dirty = false;
+        lastRB = now;
+        rebuild();
+      }
+      if (waterDirty && now - lastWB > 90) {
+        waterDirty = false;
+        lastWB = now;
+        buildWater();
+      }
     }
 
     eye.set(pos.x, pos.y + 1.62, pos.z);
@@ -3101,9 +3297,20 @@ gl_FragColor=vec4(c,1.);}`,
 
   return {
     play,
-    openMenu,
+    openPause,
+    saveAndQuitToTitle,
     newWorld,
     updateOptions,
+    setAppearance,
+    setPreviewElement: (el) => {
+      previewEl = el;
+    },
+    rotatePreview: (deltaYaw) => {
+      previewYaw += deltaYaw;
+    },
+    setPreviewFocus: (focus) => {
+      previewFocus = focus;
+    },
     setHold,
     cycleHold,
     cycleCameraMode,
@@ -3172,6 +3379,8 @@ gl_FragColor=vec4(c,1.);}`,
       crackMat.dispose();
       scene.remove(character.group);
       character.dispose();
+      previewScene.remove(previewChar.group);
+      previewChar.dispose();
       for (const t in inst) inst[t].dispose();
       res.dispose();
       renderer.dispose();
